@@ -1,8 +1,17 @@
-import React, { useState, useEffect } from 'react';
-import api, { BASE_URL, socket } from '../services/api';
+import React, { useState, useEffect, useCallback } from 'react';
+import api, { BASE_URL, socket, getUploadUrl } from '../services/api';
 import Navbar from '../components/Navbar';
 import ChatWindow from '../components/ChatWindow';
-import { Calendar, UserCircle, CheckCircle, Edit2, MessageSquare, Clock, Video, FileText, Upload, Star, Microscope } from 'lucide-react';
+import { Calendar, UserCircle, CheckCircle, Edit2, MessageSquare, Clock, Video, FileText, Upload, Star, Microscope, X } from 'lucide-react';
+
+const escapeHtml = (str = '') =>
+  String(str).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch]));
 
 import '../styles/dashboard.css';
 
@@ -65,44 +74,7 @@ const PatientDashboard = () => {
   const [reviewData, setReviewData] = useState({ appointment_id: null, rating: 5, comment: '' });
   const [submittingReview, setSubmittingReview] = useState(false);
 
-  // Prescription History State
-  const [prescriptionHistory, setPrescriptionHistory] = useState([]);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-
-  useEffect(() => {
-    fetchDoctors();
-    fetchMyAppointments();
-    fetchProfile();
-    fetchMyReports();
-    fetchPrescriptionHistory();
-
-    // Listen for incoming calls
-    socket.on('incoming_call', (data) => {
-      console.log('Incoming call notification:', data);
-      // data.roomId is the appointmentId string
-      setActiveCalls((prev) => ({ ...prev, [data.roomId]: data.meetingLink }));
-      alert("Your doctor has started a video consultation. Look for the 'Join Video' button in your appointments.");
-    });
-
-    // We also need to join rooms for all active appointments to receive these events
-    // (This normally happens when opening chat, but for video we need it earlier)
-    return () => {
-      socket.off('incoming_call');
-    };
-  }, []);
-
-  // Effect to join rooms for all appointments
-  useEffect(() => {
-    myAppointments.forEach(app => {
-      // Joining room by appointment ID for reliability
-      socket.emit('join_room', app.id.toString());
-      if (app.case_id) {
-        socket.emit('join_room', app.case_id);
-      }
-    });
-  }, [myAppointments]);
-
-  const fetchDoctors = async (currentFilters = filters) => {
+  const fetchDoctors = useCallback(async (currentFilters = {}) => {
     try {
       const params = new URLSearchParams();
       if (currentFilters.specialization) params.append('specialization', currentFilters.specialization);
@@ -113,7 +85,35 @@ const PatientDashboard = () => {
       const res = await api.get(`/doctors/all?${params.toString()}`);
       setDoctors(res.data.doctors || []);
     } catch (err) { console.error("Error fetching doctors", err); }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchDoctors();
+    fetchMyAppointments();
+    fetchProfile();
+    fetchMyReports();
+
+    // Listen for incoming calls
+    socket.on('incoming_call', (data) => {
+      console.log('Incoming call notification:', data);
+      setActiveCalls((prev) => ({ ...prev, [data.roomId]: data.meetingLink }));
+      alert("Your doctor has started a video consultation. Look for the 'Join Video' button in your appointments.");
+    });
+
+    return () => {
+      socket.off('incoming_call');
+    };
+  }, [fetchDoctors]);
+
+  // Effect to join rooms for all appointments
+  useEffect(() => {
+    myAppointments.forEach(app => {
+      socket.emit('join_room', app.id.toString());
+      if (app.case_id) {
+        socket.emit('join_room', app.case_id);
+      }
+    });
+  }, [myAppointments]);
 
   const handleFilterChange = (e) => {
     const { name, value } = e.target;
@@ -145,22 +145,22 @@ const PatientDashboard = () => {
   };
 
   // Check slots when date & doctor change
-  useEffect(() => {
-    if (selectedDoctor && selectedDate) {
-      handleCheckSlots();
-    }
-  }, [selectedDoctor, selectedDate]);
-
-  const handleCheckSlots = async () => {
+  const handleCheckSlots = useCallback(async () => {
     try {
       const res = await api.get(`/appointments/slots/${selectedDoctor}?date=${selectedDate}`);
-      setAvailableSlots(res.data.availableSlots || []); // Fixed mapping from earlier finding
-      setSelectedTime(''); // Reset time selection
+      setAvailableSlots(res.data.availableSlots || []);
+      setSelectedTime('');
     } catch (err) {
       console.error("Error checking slots", err);
       setAvailableSlots([]);
     }
-  };
+  }, [selectedDoctor, selectedDate]);
+
+  useEffect(() => {
+    if (selectedDoctor && selectedDate) {
+      handleCheckSlots();
+    }
+  }, [selectedDoctor, selectedDate, handleCheckSlots]);
 
   const handleBookAppointment = async (e) => {
     e.preventDefault();
@@ -222,15 +222,15 @@ const PatientDashboard = () => {
     } catch (err) { console.error("Error fetching reports", err); }
   };
 
-  const fetchPrescriptionHistory = async () => {
+  const handleCancelAppointment = async (appId) => {
+    if (!window.confirm("Are you sure you want to cancel this appointment?")) return;
     try {
-      setLoadingHistory(true);
-      const res = await api.get('/prescriptions/my/history');
-      setPrescriptionHistory(res.data.prescriptions || []);
+      await api.put(`/appointments/cancel/${appId}`);
+      alert("Appointment cancelled successfully.");
+      fetchMyAppointments();
     } catch (err) {
-      console.error("Error fetching prescription history", err);
-    } finally {
-      setLoadingHistory(false);
+      console.error("Error cancelling appointment", err);
+      alert(err.response?.data?.message || "Failed to cancel appointment.");
     }
   };
 
@@ -320,16 +320,20 @@ const PatientDashboard = () => {
 
       // 1. Check if professional PDF exists
       if (presc.prescription_pdf_url) {
-        window.open(`${BASE_URL}${presc.prescription_pdf_url}`, '_blank');
+        window.open(getUploadUrl(presc.prescription_pdf_url), '_blank');
         return;
       }
       
       // 2. Fallback to simple printable view
       const printWindow = window.open('', '_blank');
+      if (!printWindow) {
+        alert('Please allow popups to view the prescription.');
+        return;
+      }
       printWindow.document.write(`
         <html>
           <head>
-            <title>Prescription - ${presc.patient_name}</title>
+            <title>Prescription - ${escapeHtml(presc.patient_name)}</title>
             <style>
               body { font-family: sans-serif; padding: 40px; line-height: 1.6; }
               .header { text-align: center; border-bottom: 2px solid #333; padding-bottom: 20px; margin-bottom: 30px; }
@@ -340,25 +344,25 @@ const PatientDashboard = () => {
           </head>
           <body>
             <div class="header">
-              <h1>${presc.hospital}</h1>
-              <p>${presc.department} Department</p>
+              <h1>${escapeHtml(presc.hospital)}</h1>
+              <p>${escapeHtml(presc.department)} Department</p>
             </div>
             <div class="details">
               <div>
-                <p><strong>Patient:</strong> ${presc.patient_name} (${presc.patient_id})</p>
+                <p><strong>Patient:</strong> ${escapeHtml(presc.patient_name)} (${escapeHtml(presc.patient_id)})</p>
                 <p><strong>Date:</strong> ${new Date(presc.date).toLocaleDateString()}</p>
               </div>
               <div>
-                <p><strong>Doctor:</strong> ${presc.doctor_name}</p>
-                <p><strong>Appointment ID:</strong> ${appId}</p>
+                <p><strong>Doctor:</strong> ${escapeHtml(presc.doctor_name)}</p>
+                <p><strong>Appointment ID:</strong> ${escapeHtml(appId)}</p>
               </div>
             </div>
             <h3>Rx / Prescription:</h3>
             <div class="prescription">
-              <pre style="white-space: pre-wrap; font-family: inherit;">${presc.prescription_text}</pre>
+              <pre style="white-space: pre-wrap; font-family: inherit;">${escapeHtml(presc.prescription_text)}</pre>
             </div>
             <div class="footer">
-              <p>This is an electronically generated prescription. Valid when accompanied by payment receipt: ${presc.invoice_id}</p>
+              <p>This is an electronically generated prescription. Valid when accompanied by payment receipt: ${escapeHtml(presc.invoice_id)}</p>
             </div>
             <script>window.print();</script>
           </body>
@@ -392,12 +396,17 @@ const PatientDashboard = () => {
         appointmentId: selectedInvoice.appointment_id
       });
 
-      const { order_id, amount, currency } = orderRes.data;
+      const { order_id, amount, currency, key_id } = orderRes.data;
 
       // 2. Configure Razorpay Options
-      const isPlaceholder = "rzp_test_placeholder" === "rzp_test_placeholder"; // Manual check for now or handle via backend
+      const razorpayKey = key_id || import.meta.env.VITE_RAZORPAY_KEY_ID;
+      if (!razorpayKey || razorpayKey === 'rzp_test_placeholder') {
+        alert("Online payment gateway is not configured. Please use manual payment.");
+        setPayMethod('MANUAL');
+        return;
+      }
       const options = {
-        key: "rzp_test_placeholder", 
+        key: razorpayKey,
         amount: amount,
         currency: currency,
         name: "DHMS Healthcare",
@@ -640,7 +649,12 @@ const PatientDashboard = () => {
                                 <Star size={14} /> Rate
                               </button>
                             )}
-                            {activeCalls[app.case_id] && (
+                            {app.appointment_status === 'SCHEDULED' && (
+                              <button className="btn" style={{padding: '0.3rem 0.6rem', fontSize: '0.8rem', backgroundColor: '#fee2e2', color: '#b91c1c'}} onClick={() => handleCancelAppointment(app.id)}>
+                                Cancel
+                              </button>
+                            )}
+                            {(activeCalls[app.id] || activeCalls[app.case_id]) && (
                                <button 
                                  className="btn" 
                                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem', backgroundColor: '#8b5cf6', color: '#fff' }} 
@@ -678,7 +692,7 @@ const PatientDashboard = () => {
                         {apps.some(a => a.appointment_status === 'CURED') && <span className="badge cured" style={{ backgroundColor: '#10b981' }}>CURED</span>}
                       </h3>
                       <div className="case-timeline">
-                        {apps.sort((a,b) => new Date(a.slot_time) - new Date(b.slot_time)).map((app, idx) => (
+                        {apps.sort((a,b) => new Date(a.slot_time) - new Date(b.slot_time)).map((app) => (
                           <div key={app.id} style={{ padding: '0.5rem 0', borderLeft: '2px solid #3b82f6', paddingLeft: '1rem', marginLeft: '0.5rem', position: 'relative' }}>
                             <div style={{ position: 'absolute', left: '-6px', top: '15px', width: '10px', height: '10px', borderRadius: '50%', backgroundColor: '#3b82f6' }}></div>
                             <strong>{new Date(app.slot_time).toLocaleDateString()}</strong> - Dr. {app.doctor?.user?.name} ({app.department})
@@ -731,7 +745,7 @@ const PatientDashboard = () => {
                           <td>{new Date(rep.created_at).toLocaleDateString()}</td>
                           <td>{rep.test_name}</td>
                           <td>
-                            <a href={`http://localhost:5000${rep.file_url}`} target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem', textDecoration: 'none' }}>
+                            <a href={getUploadUrl(rep.file_url)} target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ padding: '0.3rem 0.6rem', fontSize: '0.8rem', textDecoration: 'none' }}>
                              View File
                             </a>
                           </td>

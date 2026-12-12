@@ -4,6 +4,10 @@ const submitReview = async (req, res) => {
   try {
     const { appointment_id, rating, comment } = req.body;
     const userId = req.user.id;
+    const parsedRating = parseInt(rating);
+    if (isNaN(parsedRating) || parsedRating < 1 || parsedRating > 5) {
+      return res.status(400).json({ message: 'Rating must be an integer between 1 and 5.' });
+    }
 
     const patient = await prisma.patient.findUnique({ where: { user_id: userId } });
     if (!patient) return res.status(404).json({ message: 'Patient profile not found.' });
@@ -30,7 +34,7 @@ const submitReview = async (req, res) => {
         doctor_id: appointment.doctor_id,
         patient_id: patient.id,
         appointment_id: appointment.id,
-        rating: parseInt(rating),
+        rating: parsedRating,
         comment
       }
     });

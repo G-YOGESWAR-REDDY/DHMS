@@ -16,6 +16,24 @@ const ChatWindow = ({ caseId, appointmentId, currentUser, receiverId, receiverNa
 
   const [isConnected, setIsConnected] = useState(socket.connected);
 
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const fetchHistory = React.useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const identifier = appointmentId || caseId;
+      const res = await api.get(`/chat/history/${identifier}${appointmentId ? '?isAppointment=true' : ''}`);
+      setMessages(res.data.messages || []);
+    } catch (err) {
+      console.error("Error fetching chat history", err);
+      setError("Failed to load message history. Retrying...");
+    } finally {
+      setLoading(false);
+    }
+  }, [appointmentId, caseId]);
+
   useEffect(() => {
     // 1. Join the specific room
     if (roomId) {
@@ -47,29 +65,11 @@ const ChatWindow = ({ caseId, appointmentId, currentUser, receiverId, receiverNa
       socket.off('disconnect', onDisconnect);
       socket.off('receive_message');
     };
-  }, [roomId, appointmentId, caseId]);
+  }, [roomId, appointmentId, caseId, fetchHistory]);
 
   useEffect(() => {
     scrollToBottom();
   }, [messages]);
-
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-
-  const fetchHistory = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const identifier = appointmentId || caseId;
-      const res = await api.get(`/chat/history/${identifier}${appointmentId ? '?isAppointment=true' : ''}`);
-      setMessages(res.data.messages || []);
-    } catch (err) {
-      console.error("Error fetching chat history", err);
-      setError("Failed to load message history. Retrying...");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleSendMessage = (e) => {
     e.preventDefault();

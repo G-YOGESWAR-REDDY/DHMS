@@ -22,18 +22,10 @@ const registerDoctor = async (req, res) => {
         user_id: userId,
         department,
         qualification,
-        experience: parseInt(experience),
+        experience: parseInt(experience) || 0,
         availability_schedule,
       },
     });
-
-    // Make sure user role is DOCTOR
-    if (req.user.role !== 'DOCTOR') {
-      await prisma.user.update({
-        where: { id: userId },
-        data: { role: 'DOCTOR' },
-      });
-    }
 
     res.status(201).json({ message: 'Doctor profile created successfully!', doctor });
   } catch (error) {
@@ -306,12 +298,7 @@ const updateDoctorProfile = async (req, res) => {
     res.status(200).json({ message: 'Profile updated successfully!', doctor: updatedDoctor });
   } catch (error) {
     console.error('Update Doctor Profile Error:', error);
-    // Return specific error for debugging
-    res.status(500).json({ 
-      message: 'Something went wrong.', 
-      error: error.message,
-      code: error.code 
-    });
+    res.status(500).json({ message: 'Something went wrong.' });
   }
 };
 

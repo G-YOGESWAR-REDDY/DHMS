@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import api, { BASE_URL } from '../services/api';
+import api, { getUploadUrl } from '../services/api';
 import Navbar from '../components/Navbar';
 import { LayoutDashboard, Users, Calendar, Activity, ShieldCheck, Mail, Phone, Clock, Banknote, Zap } from 'lucide-react';
 import '../styles/dashboard.css';
@@ -278,8 +278,8 @@ const AdminDashboard = () => {
                                     <td><code>{app.payment_reference}</code></td>
                                     <td>
                                         {app.payment_screenshot && (
-                                            <a href={`${BASE_URL}${app.payment_screenshot}`} target="_blank" rel="noopener noreferrer">
-                                                <img src={`${BASE_URL}${app.payment_screenshot}`} alt="Payment Proof" style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '4px' }} />
+                                            <a href={getUploadUrl(app.payment_screenshot)} target="_blank" rel="noopener noreferrer">
+                                                <img src={getUploadUrl(app.payment_screenshot)} alt="Payment Proof" style={{ width: '50px', height: '50px', objectFit: 'cover', borderRadius: '4px' }} />
                                             </a>
                                         )}
                                     </td>

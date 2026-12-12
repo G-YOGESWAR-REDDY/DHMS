@@ -74,6 +74,7 @@ const getMyPrescriptionHistory = async (req, res) => {
           select: {
             slot_time: true,
             department: true,
+            payment_status: true,
             doctor: { include: { user: { select: { name: true } } } }
           }
         }
@@ -81,7 +82,20 @@ const getMyPrescriptionHistory = async (req, res) => {
       orderBy: { created_at: 'desc' }
     });
 
-    res.status(200).json({ prescriptions });
+    // Enforce payment gate on prescription content & PDF URLs
+    const sanitized = prescriptions.map((p) => {
+      if (p.appointment?.payment_status !== 'PAID') {
+        return {
+          ...p,
+          prescription_text: null,
+          pdf_url: null,
+          payment_required: true,
+        };
+      }
+      return p;
+    });
+
+    res.status(200).json({ prescriptions: sanitized });
   } catch (error) {
     console.error('Get Prescription History Error:', error);
     res.status(500).json({ message: 'Error fetching prescription history.' });

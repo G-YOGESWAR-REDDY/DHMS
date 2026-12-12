@@ -14,7 +14,7 @@ const {
 
 // Static routes FIRST
 // POST /api/doctors/register
-router.post('/register', verifyJWT, registerDoctor);
+router.post('/register', verifyJWT, checkRole(['DOCTOR', 'ADMIN']), registerDoctor);
 
 // GET /api/doctors/all
 router.get('/all', verifyJWT, getAllDoctors);

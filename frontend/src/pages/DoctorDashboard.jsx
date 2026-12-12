@@ -1,8 +1,17 @@
 import React, { useState, useEffect } from 'react';
-import api, { socket, BASE_URL } from '../services/api';
+import api, { socket, getUploadUrl } from '../services/api';
 import Navbar from '../components/Navbar';
 import ChatWindow from '../components/ChatWindow';
 import { Calendar, Users, Clock, CheckCircle, XCircle, UserCircle, Edit2, MessageSquare, Video, Star } from 'lucide-react';
+
+const escapeHtml = (str = '') =>
+  String(str).replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[ch]));
 
 import '../styles/dashboard.css';
 
@@ -145,16 +154,22 @@ const DoctorDashboard = () => {
       }
 
       // If formal PDF exists, use it
-      if (presc.pdf_url) {
-        window.open(`${BASE_URL}${presc.pdf_url}`, '_blank');
+      const pdfUrl = presc.prescription_pdf_url || presc.pdf_url;
+      if (pdfUrl) {
+        window.open(getUploadUrl(pdfUrl), '_blank');
         return;
       }
       
       // Fallback for direct print
+      const printWindow = window.open('', '_blank');
+      if (!printWindow) {
+        alert('Please allow popups to view the prescription.');
+        return;
+      }
       printWindow.document.write(`
         <html>
           <head>
-            <title>Prescription - ${presc.patient_name}</title>
+            <title>Prescription - ${escapeHtml(presc.patient_name)}</title>
             <style>
               body { font-family: sans-serif; padding: 40px; line-height: 1.6; }
               .header { text-align: center; border-bottom: 2px solid #333; padding-bottom: 20px; margin-bottom: 30px; }
@@ -165,25 +180,25 @@ const DoctorDashboard = () => {
           </head>
           <body>
             <div class="header">
-              <h1>${presc.hospital}</h1>
-              <p>${presc.department} Department</p>
+              <h1>${escapeHtml(presc.hospital)}</h1>
+              <p>${escapeHtml(presc.department)} Department</p>
             </div>
             <div class="details">
               <div>
-                <p><strong>Patient:</strong> ${presc.patient_name} (${presc.patient_id})</p>
+                <p><strong>Patient:</strong> ${escapeHtml(presc.patient_name)} (${escapeHtml(presc.patient_id)})</p>
                 <p><strong>Date:</strong> ${new Date(presc.date).toLocaleDateString()}</p>
               </div>
               <div>
-                <p><strong>Doctor:</strong> ${presc.doctor_name}</p>
-                <p><strong>Appointment ID:</strong> ${appId}</p>
+                <p><strong>Doctor:</strong> ${escapeHtml(presc.doctor_name)}</p>
+                <p><strong>Appointment ID:</strong> ${escapeHtml(appId)}</p>
               </div>
             </div>
             <h3>Rx / Prescription:</h3>
             <div class="prescription">
-              <pre style="white-space: pre-wrap; font-family: inherit;">${presc.prescription_text}</pre>
+              <pre style="white-space: pre-wrap; font-family: inherit;">${escapeHtml(presc.prescription_text)}</pre>
             </div>
             <div class="footer">
-              <p>This is an electronically generated prescription. Valid when accompanied by payment receipt: ${presc.invoice_id}</p>
+              <p>This is an electronically generated prescription. Valid when accompanied by payment receipt: ${escapeHtml(presc.invoice_id)}</p>
             </div>
             <script>window.print();</script>
           </body>
@@ -613,7 +628,7 @@ const DoctorDashboard = () => {
                         <td>{new Date(r.created_at).toLocaleDateString()}</td>
                         <td>{r.test_name}</td>
                         <td>
-                          <a href={`${BASE_URL}${r.file_url}`} target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ padding: '0.2rem 0.5rem', fontSize: '0.8rem', textDecoration: 'none' }}>
+                          <a href={getUploadUrl(r.file_url)} target="_blank" rel="noopener noreferrer" className="btn btn-primary" style={{ padding: '0.2rem 0.5rem', fontSize: '0.8rem', textDecoration: 'none' }}>
                             View
                           </a>
                         </td>

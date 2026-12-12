@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const prisma = require('../config/database');
 
 // -----------------------------------------------
@@ -17,21 +18,18 @@ const registerPatient = async (req, res) => {
       return res.status(400).json({ message: 'Patient profile already exists.' });
     }
 
-    // Generate a unique Patient ID and create profile within a transaction
-    const patient = await prisma.$transaction(async (tx) => {
-      const count = await tx.patient.count();
-      const patient_unique_id = `DHMS-${String(count + 1).padStart(5, '0')}`;
+    // Generate a collision-resistant unique Patient ID
+    const patient_unique_id = `DHMS-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
 
-      return await tx.patient.create({
-        data: {
-          user_id: userId,
-          patient_unique_id,
-          dob: dob ? new Date(dob) : null,
-          gender: gender || null,
-          address,
-          medical_history,
-        },
-      });
+    const patient = await prisma.patient.create({
+      data: {
+        user_id: userId,
+        patient_unique_id,
+        dob: dob ? new Date(dob) : null,
+        gender: gender || null,
+        address,
+        medical_history,
+      },
     });
 
     res.status(201).json({
@@ -81,14 +79,15 @@ const updateProfile = async (req, res) => {
 
     // Update patient and user phone within a transaction
     const patient = await prisma.$transaction(async (tx) => {
+      const updateData = {};
+      if (dob !== undefined) updateData.dob = dob ? new Date(dob) : null;
+      if (gender !== undefined) updateData.gender = gender || null;
+      if (address !== undefined) updateData.address = address;
+      if (medical_history !== undefined) updateData.medical_history = medical_history;
+
       const p = await tx.patient.update({
         where: { user_id: userId },
-        data: {
-          dob: dob ? new Date(dob) : null,
-          gender: gender || null,
-          address,
-          medical_history,
-        },
+        data: updateData,
       });
 
       if (phone) {
@@ -115,10 +114,25 @@ const updateProfile = async (req, res) => {
 // -----------------------------------------------
 const getPatientById = async (req, res) => {
   try {
-    const { patientId } = req.params;
+    const parsedPatientId = parseInt(req.params.patientId);
+    if (isNaN(parsedPatientId)) {
+      return res.status(400).json({ message: 'Invalid patient ID.' });
+    }
+
+    if (req.user.role === 'DOCTOR') {
+      const doctor = await prisma.doctor.findUnique({ where: { user_id: req.user.id } });
+      if (!doctor) return res.status(403).json({ message: 'Doctor profile not found.' });
+
+      const hasRelationship = await prisma.appointment.findFirst({
+        where: { doctor_id: doctor.id, patient_id: parsedPatientId },
+      });
+      if (!hasRelationship) {
+        return res.status(403).json({ message: 'Access denied. You can only view your own patients.' });
+      }
+    }
 
     const patient = await prisma.patient.findUnique({
-      where: { id: parseInt(patientId) },
+      where: { id: parsedPatientId },
       include: {
         user: {
           select: { id: true, name: true, email: true, phone: true },

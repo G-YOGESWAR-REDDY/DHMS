@@ -21,17 +21,26 @@ try {
 // -----------------------------------------------
 const getInvoice = async (req, res) => {
   try {
-    const { appointmentId } = req.params;
+    const apptId = parseInt(req.params.appointmentId);
+    if (isNaN(apptId)) return res.status(400).json({ message: 'Invalid appointment ID.' });
 
     const appointment = await prisma.appointment.findUnique({
-      where: { id: parseInt(appointmentId) },
+      where: { id: apptId },
       include: {
-        patient: { include: { user: { select: { name: true, phone: true } } } },
-        doctor: { select: { consultation_fee: true, user: { select: { name: true } } } },
+        patient: { include: { user: { select: { id: true, name: true, phone: true } } } },
+        doctor: { select: { user_id: true, consultation_fee: true, user: { select: { name: true } } } },
       },
     });
 
     if (!appointment) return res.status(404).json({ message: 'Appointment not found.' });
+
+    const isAuthorized =
+      req.user.role === 'ADMIN' ||
+      appointment.patient.user.id === req.user.id ||
+      appointment.doctor.user_id === req.user.id;
+    if (!isAuthorized) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
 
     // Use dynamic fee from doctor profile or fallback to 500
     const consultationFee = (appointment.doctor?.consultation_fee > 0) 
@@ -69,14 +78,23 @@ const getInvoice = async (req, res) => {
 // -----------------------------------------------
 const createRazorpayOrder = async (req, res) => {
   try {
+    if (!razorpay) {
+      return res.status(503).json({ message: 'Online payment gateway is not configured.' });
+    }
+
     const { appointmentId } = req.body;
+    const apptId = parseInt(appointmentId);
+    if (isNaN(apptId)) return res.status(400).json({ message: 'Invalid appointment ID.' });
 
     const appointment = await prisma.appointment.findUnique({
-      where: { id: parseInt(appointmentId) },
-      include: { doctor: true }
+      where: { id: apptId },
+      include: { doctor: true, patient: true }
     });
 
     if (!appointment) return res.status(404).json({ message: 'Appointment not found.' });
+    if (req.user.role !== 'ADMIN' && appointment.patient.user_id !== req.user.id) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
     if (appointment.payment_status === 'PAID') {
       return res.status(400).json({ message: 'Appointment is already paid.' });
     }
@@ -91,7 +109,7 @@ const createRazorpayOrder = async (req, res) => {
     const options = {
       amount: amount, 
       currency: "INR",
-      receipt: `receipt_${appointmentId}_${Date.now()}`,
+      receipt: `receipt_${apptId}_${Date.now()}`,
     };
 
     const order = await razorpay.orders.create(options);
@@ -100,7 +118,8 @@ const createRazorpayOrder = async (req, res) => {
       order_id: order.id,
       amount: order.amount,
       currency: order.currency,
-      appointment_id: appointmentId
+      key_id: process.env.RAZORPAY_KEY_ID,
+      appointment_id: apptId
     });
 
   } catch (error) {
@@ -114,12 +133,20 @@ const createRazorpayOrder = async (req, res) => {
 // -----------------------------------------------
 const verifyPayment = async (req, res) => {
   try {
+    if (!process.env.RAZORPAY_KEY_SECRET) {
+      return res.status(503).json({ message: 'Payment verification secret is not configured.' });
+    }
+
     const { 
       razorpay_order_id, 
       razorpay_payment_id, 
       razorpay_signature,
       appointmentId 
     } = req.body;
+
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature || !appointmentId) {
+      return res.status(400).json({ message: 'Missing payment verification fields.' });
+    }
 
     const sign = razorpay_order_id + "|" + razorpay_payment_id;
     const expectedSign = crypto
@@ -180,14 +207,26 @@ const razorpayWebhook = async (req, res) => {
 const submitManualPayment = async (req, res) => {
   try {
     const { appointmentId, paymentMethod, paymentReference } = req.body;
+    const apptId = parseInt(appointmentId);
+    if (isNaN(apptId)) return res.status(400).json({ message: 'Invalid appointment ID.' });
+
     const screenshotPath = req.file ? `/uploads/payments/${req.file.filename}` : null;
 
     if (!paymentReference) {
       return res.status(400).json({ message: 'Payment reference is required.' });
     }
 
+    const existing = await prisma.appointment.findUnique({
+      where: { id: apptId },
+      include: { patient: true }
+    });
+    if (!existing) return res.status(404).json({ message: 'Appointment not found.' });
+    if (req.user.role !== 'ADMIN' && existing.patient.user_id !== req.user.id) {
+      return res.status(403).json({ message: 'Access denied.' });
+    }
+
     const appointment = await prisma.appointment.update({
-      where: { id: parseInt(appointmentId) },
+      where: { id: apptId },
       data: {
         payment_method: paymentMethod,
         payment_reference: paymentReference,
@@ -206,9 +245,15 @@ const submitManualPayment = async (req, res) => {
 const verifyPaymentAdmin = async (req, res) => {
   try {
     const { appointmentId, status } = req.body; // status: 'PAID' or 'REJECTED'
+    const apptId = parseInt(appointmentId);
+    if (isNaN(apptId)) return res.status(400).json({ message: 'Invalid appointment ID.' });
+
+    if (status !== 'PAID' && status !== 'REJECTED') {
+      return res.status(400).json({ message: 'Status must be PAID or REJECTED.' });
+    }
 
     const appointment = await prisma.appointment.update({
-      where: { id: parseInt(appointmentId) },
+      where: { id: apptId },
       data: {
         payment_status: status,
         verified_by_admin: status === 'PAID'

@@ -1,12 +1,26 @@
 import axios from 'axios';
 import io from 'socket.io-client';
 
-const BASE_URL = window.location.origin === 'http://localhost:5173' ? 'http://localhost:5000' : window.location.origin;
+const BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  (window.location.origin === 'http://localhost:5173' ? 'http://localhost:5000' : window.location.origin);
 const API_BASE_URL = `${BASE_URL}/api`;
 
-const socket = io(BASE_URL);
+const socket = io(BASE_URL, {
+  auth: (cb) => {
+    cb({ token: localStorage.getItem('dhms_token') });
+  },
+  autoConnect: Boolean(localStorage.getItem('dhms_token')),
+});
 
-export { BASE_URL, API_BASE_URL, socket };
+const getUploadUrl = (relativePath) => {
+  if (!relativePath) return '';
+  const token = localStorage.getItem('dhms_token');
+  const separator = relativePath.includes('?') ? '&' : '?';
+  return token ? `${BASE_URL}${relativePath}${separator}token=${encodeURIComponent(token)}` : `${BASE_URL}${relativePath}`;
+};
+
+export { BASE_URL, API_BASE_URL, socket, getUploadUrl };
 
 // Create a centralized Axios instance
 const api = axios.create({
@@ -56,8 +70,9 @@ api.interceptors.response.use(
       }
     }
 
-    // 2. Check for 401 Unauthorized (invalid/expired token)
-    if (response && response.status === 401) {
+    // 2. Check for 401 Unauthorized (invalid/expired token), excluding login/register requests
+    const isAuthRequest = config?.url?.includes('/auth/login') || config?.url?.includes('/auth/register');
+    if (response && response.status === 401 && !isAuthRequest) {
       console.error('Session expired. Please log in again.');
       localStorage.removeItem('dhms_token');
       localStorage.removeItem('dhms_user');

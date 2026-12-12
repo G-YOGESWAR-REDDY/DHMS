@@ -24,7 +24,7 @@ router.get('/my-appointments', verifyJWT, checkRole(['PATIENT']), getMyAppointme
 // PUT /api/appointments/cancel/:id  --> Cancel a booking
 router.put('/cancel/:id', verifyJWT, cancelAppointment);
 
-// PUT /api/appointments/update/:id  --> General update (e.g. status)
-router.put('/update/:id', verifyJWT, updateAppointmentStatus);
+// PUT /api/appointments/update/:id  --> General update (Doctor or Admin only)
+router.put('/update/:id', verifyJWT, checkRole(['DOCTOR', 'ADMIN']), updateAppointmentStatus);
 
 module.exports = router;

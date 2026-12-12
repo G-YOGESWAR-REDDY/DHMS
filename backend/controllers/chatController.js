@@ -2,17 +2,36 @@ const prisma = require('../config/database');
 
 const getChatHistory = async (req, res) => {
   try {
-    const { identifier } = req.params; // Can be caseId OR appointmentId
-    const { isAppointment } = req.query;
+    const identifier = req.params.identifier || req.params.appointmentId;
+    const isAppt = req.query.isAppointment === 'true' || Boolean(req.params.appointmentId);
 
-    const where = isAppointment === 'true' 
+    const where = isAppt
       ? { appointment_id: parseInt(identifier) }
       : { case_id: identifier };
+
+    if (isAppt && isNaN(where.appointment_id)) {
+      return res.status(400).json({ message: 'Invalid appointment ID.' });
+    }
+
+    // Verify the requester participates in this appointment or case
+    if (req.user.role !== 'ADMIN') {
+      const appt = await prisma.appointment.findFirst({
+        where: isAppt ? { id: where.appointment_id } : { case_id: identifier },
+        include: { patient: true, doctor: true },
+      });
+      if (!appt) return res.status(404).json({ message: 'Conversation not found.' });
+      const isParticipant =
+        appt.patient.user_id === req.user.id ||
+        appt.doctor.user_id === req.user.id;
+      if (!isParticipant) {
+        return res.status(403).json({ message: 'Access denied.' });
+      }
+    }
 
     // Fetch messages for this context
     const messages = await prisma.message.findMany({
       where,
-      orderBy: { timestamp: 'asc' }, // Changed from created_at
+      orderBy: { timestamp: 'asc' },
       include: {
         sender: { select: { id: true, name: true, role: true } }
       }

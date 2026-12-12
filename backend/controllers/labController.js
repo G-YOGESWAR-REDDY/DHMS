@@ -94,6 +94,9 @@ const createLabOrder = async (req, res) => {
     });
 
     if (!appointment) return res.status(404).json({ message: 'Appointment not found.' });
+    if (appointment.doctor_id !== doctor.id) {
+      return res.status(403).json({ message: 'Access denied. You can only order labs for your own appointments.' });
+    }
 
     const labOrder = await prisma.labOrder.create({
       data: {

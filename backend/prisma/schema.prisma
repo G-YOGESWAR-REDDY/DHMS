@@ -51,6 +51,8 @@ model Patient {
 
   appointments      Appointment[]
   lab_reports       LabReport[]
+  lab_orders        LabOrder[]
+  prescriptions     Prescription[]
   reviews           Review[]
 }
 
@@ -68,6 +70,9 @@ model Doctor {
   consultation_fee      Int?     @default(0)
   availability_schedule String?  
   appointments          Appointment[]
+  lab_reports           LabReport[]
+  lab_orders            LabOrder[]
+  prescriptions         Prescription[]
   reviews               Review[]
 }
 
@@ -143,7 +148,9 @@ model Prescription {
   appointment_id    Int      @unique
   appointment       Appointment @relation(fields: [appointment_id], references: [id])
   doctor_id         Int
+  doctor            Doctor   @relation(fields: [doctor_id], references: [id])
   patient_id        Int
+  patient           Patient  @relation(fields: [patient_id], references: [id])
   prescription_text String
   pdf_url           String?
   created_at        DateTime @default(now())
@@ -160,6 +167,7 @@ model LabReport {
   patient_id Int
   patient    Patient  @relation(fields: [patient_id], references: [id])
   doctor_id  Int?
+  doctor     Doctor?  @relation(fields: [doctor_id], references: [id])
   case_id    String?
   test_name  String
   file_url   String
@@ -174,7 +182,9 @@ model LabOrder {
   appointment_id Int
   appointment    Appointment @relation(fields: [appointment_id], references: [id])
   doctor_id      Int
+  doctor         Doctor   @relation(fields: [doctor_id], references: [id])
   patient_id     Int
+  patient        Patient  @relation(fields: [patient_id], references: [id])
   test_name      String
   instructions   String?
   status         String   @default("PENDING") // PENDING, COMPLETED

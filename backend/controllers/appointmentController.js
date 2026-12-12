@@ -72,16 +72,32 @@ const bookAppointment = async (req, res) => {
     const { doctor_id, department, date, time } = req.body;
     const userId = req.user.id;
 
+    if (!doctor_id || !date || !time || !department) {
+      return res.status(400).json({ message: 'doctor_id, department, date, and time are required.' });
+    }
+
+    const parsedDoctorId = parseInt(doctor_id);
+    if (isNaN(parsedDoctorId)) {
+      return res.status(400).json({ message: 'Invalid doctor_id.' });
+    }
+
+    const doctor = await prisma.doctor.findUnique({
+      where: { id: parsedDoctorId },
+      include: { user: { select: { name: true } } }
+    });
+    if (!doctor) return res.status(404).json({ message: 'Doctor not found.' });
+
     // 1. Get the patient ID associated with the logged-in user
     const patient = await prisma.patient.findUnique({
       where: { user_id: userId },
     });
     if (!patient) return res.status(400).json({ message: 'Patient profile not found. Please register as a patient first.' });
 
-    console.log(`[BOOKING DEBUG] Received date: '${date}', time: '${time}'`);
     // 2. Format the exact Date object for the slot
     const slotTimeDate = new Date(`${date}T${time}:00.000Z`); // e.g., 2026-03-20T10:30:00.000Z
-    console.log(`[BOOKING DEBUG] Converted to Date:`, slotTimeDate);
+    if (isNaN(slotTimeDate.getTime())) {
+      return res.status(400).json({ message: 'Invalid date or time format.' });
+    }
 
     // 3. Double-Booking Prevention Logic
     const existingAppointment = await prisma.appointment.findFirst({
@@ -152,32 +168,20 @@ const bookAppointment = async (req, res) => {
     });
     
     // 6. Trigger Email Notification
-    const doctorWithUser = await prisma.doctor.findUnique({
-      where: { id: parseInt(doctor_id) },
-      include: { user: { select: { name: true } } }
-    });
-    
-    if (doctorWithUser) {
-        // We need user email. If it's not in req.user, we might need to fetch it from user table
-        let patientEmail = req.user.email;
-        if (!patientEmail) {
-            const fullUser = await prisma.user.findUnique({ where: { id: userId } });
-            patientEmail = fullUser.email;
-        }
-
-        sendAppointmentConfirmation(
-          patientEmail,
-          doctorWithUser.user.name,
-          date,
-          time
-        ).catch(err => console.error("Appointment Email failed:", err));
+    let patientEmail = req.user.email;
+    if (!patientEmail) {
+      const fullUser = await prisma.user.findUnique({ where: { id: userId } });
+      patientEmail = fullUser?.email;
     }
 
-    // 7. Update Patient last_contact
-    await prisma.patient.update({
-      where: { id: patient.id },
-      data: { last_contact: slotTimeDate }
-    });
+    if (patientEmail) {
+      sendAppointmentConfirmation(
+        patientEmail,
+        doctor.user.name,
+        date,
+        time
+      ).catch(err => console.error("Appointment Email failed:", err));
+    }
 
     res.status(201).json({
       message: 'Appointment booked successfully!',
@@ -225,13 +229,26 @@ const getMyAppointments = async (req, res) => {
 const cancelAppointment = async (req, res) => {
   try {
     const { id } = req.params;
-    
-    const appointment = await prisma.appointment.findUnique({ where: { id: parseInt(id) } });
+    const apptId = parseInt(id);
+    if (isNaN(apptId)) return res.status(400).json({ message: 'Invalid appointment ID.' });
+
+    const appointment = await prisma.appointment.findUnique({
+      where: { id: apptId },
+      include: { patient: true, doctor: true },
+    });
     if (!appointment) return res.status(404).json({ message: 'Appointment not found.' });
+
+    const isOwner =
+      req.user.role === 'ADMIN' ||
+      appointment.patient.user_id === req.user.id ||
+      appointment.doctor.user_id === req.user.id;
+    if (!isOwner) {
+      return res.status(403).json({ message: 'Access denied. You cannot cancel this appointment.' });
+    }
 
     // Mark as CANCELLED instead of deleting from db
     const updatedAppointment = await prisma.appointment.update({
-      where: { id: parseInt(id) },
+      where: { id: apptId },
       data: { appointment_status: 'CANCELLED' },
     });
 
@@ -246,15 +263,32 @@ const cancelAppointment = async (req, res) => {
 };
 
 // -----------------------------------------------
-// UPDATE Appointment Status (General)
+// UPDATE Appointment Status (General - Doctor or Admin)
 // -----------------------------------------------
 const updateAppointmentStatus = async (req, res) => {
   try {
     const { id } = req.params;
     const { appointment_status } = req.body;
+    const apptId = parseInt(id);
+    if (isNaN(apptId)) return res.status(400).json({ message: 'Invalid appointment ID.' });
+
+    const allowedStatuses = ['SCHEDULED', 'COMPLETED', 'CANCELLED', 'CURED'];
+    if (!allowedStatuses.includes(appointment_status)) {
+      return res.status(400).json({ message: 'Invalid appointment status.' });
+    }
+
+    const appointment = await prisma.appointment.findUnique({
+      where: { id: apptId },
+      include: { doctor: true },
+    });
+    if (!appointment) return res.status(404).json({ message: 'Appointment not found.' });
+
+    if (req.user.role !== 'ADMIN' && appointment.doctor.user_id !== req.user.id) {
+      return res.status(403).json({ message: 'Access denied. You are not authorized to update this appointment.' });
+    }
 
     const updatedAppointment = await prisma.appointment.update({
-      where: { id: parseInt(id) },
+      where: { id: apptId },
       data: { appointment_status },
     });
 

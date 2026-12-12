@@ -7,13 +7,11 @@ const LoginPage = () => {
   const [isLoginMode, setIsLoginMode] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [secretCode, setSecretCode] = useState(''); // Hidden admin code
 
   const [formData, setFormData] = useState({
     name: '',
     email: '',
-    password: '',
-    role: 'PATIENT' // Default role for registration
+    password: ''
   });
 
   const handleChange = (e) => {
@@ -82,33 +80,6 @@ const LoginPage = () => {
                   onChange={handleChange} 
                   required 
                   placeholder="John Doe"
-                />
-              </div>
-              
-              <div className="form-group">
-                <label>Account Type</label>
-                <select 
-                  name="role" 
-                  className="form-control" 
-                  value={formData.role} 
-                  onChange={handleChange}
-                >
-                  <option value="PATIENT">Patient</option>
-                  <option value="DOCTOR">Doctor</option>
-                  <option value="LAB_STAFF">Lab Staff</option>
-                  {secretCode === 'DHMS-ADMIN-XYZ' && <option value="ADMIN">System Admin</option>}
-                </select>
-              </div>
-
-              {/* Secret Admin Input */}
-              <div className="form-group" style={{marginTop: '-0.5rem'}}>
-                 <label style={{ fontSize: '0.75rem', color: '#666', marginBottom: '2px', display: 'block' }}>* This is for Admin</label>
-                 <input 
-                  type="text" 
-                  style={{border: '1px dashed #ccc', background: 'transparent', outline: 'none', color: '#666', height: '30px', width: '100%', fontSize: '0.8rem', padding: '0 5px', borderRadius: '4px'}} 
-                  value={secretCode} 
-                  onChange={(e) => setSecretCode(e.target.value)} 
-                  placeholder="Secret Code (Optional)"
                 />
               </div>
             </>
